@@ -267,15 +267,34 @@ runs:
           const { owner, repo } = context.repo;
           const issue_number = Number(process.env.PR_NUMBER);
 
-          const comments = await github.paginate(github.rest.issues.listComments, {
-            owner, repo, issue_number,
-          });
-          const existing = comments.find(c => c.body && c.body.includes(marker));
+          try {
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
 
-          let result;
-          if (existing) {
-            result = await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
-          } else {
-            result = await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            let result;
+            if (existing) {
+              result = await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              result = await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+            core.setOutput('comment-url', result.data.html_url);
+          } catch (err) {
+            if (err.status === 403) {
+              // The most common cause: the calling workflow's `permissions:` block
+              // doesn't grant `pull-requests: write` (see README's "Posting a PR
+              // comment" section). The other common cause is a fork PR under the
+              // `pull_request` trigger, which GitHub forces to a read-only token
+              // regardless of `permissions:` - see README's "Fork PRs" note.
+              core.setFailed(
+                `Failed to post PR comment: GitHub rejected the request as "Resource not accessible by integration" (403). ` +
+                `This almost always means the calling workflow is missing 'pull-requests: write' in its 'permissions:' block. ` +
+                `If this is a pull_request-triggered workflow and the PR is from a fork, GitHub forces a read-only token ` +
+                `regardless of permissions - see this action's README ("Posting a PR comment" / "Fork PRs") for both cases. ` +
+                `Original error: ${err.message}`
+              );
+              return;
+            }
+            throw err;
           }
-          core.setOutput('comment-url', result.data.html_url);

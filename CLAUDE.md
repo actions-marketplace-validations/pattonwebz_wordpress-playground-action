@@ -95,6 +95,14 @@ JS/TS or Docker.
   plus warned about rather than substituted as `undefined` — a typo should be
   visible in the posted comment, not a dead link. The regex is `[a-z_]+`, which
   deliberately does not match literal braces like `{"a":1}` in prose or code.
+  The `listComments`/`createComment`/`updateComment` calls are wrapped in a
+  try/catch: a 403 there ("Resource not accessible by integration") means
+  the calling workflow's `permissions:` block doesn't grant `pull-requests:
+  write` (see README's "Posting a PR comment"), or - on the `pull_request`
+  trigger against a fork PR - GitHub forced a read-only token regardless of
+  `permissions:` (see README's "Fork PRs"). Either way the catch turns
+  GitHub's raw API error into a `core.setFailed` message naming both causes,
+  rather than letting the step die on an unhandled rejection.
 - `scripts/build_blueprint.py` — all the actual logic, kept out of `action.yml`'s
   inline `run:` block so it's testable. Key pieces:
   - `build_zip_url()` — constructs the `nightly.link` URL from `repository` +

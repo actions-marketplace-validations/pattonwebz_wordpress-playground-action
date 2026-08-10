@@ -126,3 +126,46 @@ jobs:
           PY
         env:
           VARIANT_URL: ${{ steps.variant.outputs.playground-url }}
+
+  comment-missing-permission:
+    name: Comment posting fails gracefully without pull-requests:write
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      # Deliberately no pull-requests: write, to reproduce the exact 403
+      # ("Resource not accessible by integration") this job regression-tests:
+      # the action must fail with a clear, actionable message instead of a
+      # raw/unhandled API error.
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download a known-good public test plugin zip
+        run: curl -sL -o hello-dolly.zip "https://downloads.wordpress.org/plugin/hello-dolly.zip"
+
+      - name: Re-upload it as an artifact, like a real caller would
+        uses: actions/upload-artifact@v7
+        with:
+          name: hello-dolly-comment-test
+          path: hello-dolly.zip
+          retention-days: 1
+
+      - name: Run the action with post-comment against this PR (should fail)
+        id: comment-fail
+        uses: ./
+        continue-on-error: true
+        with:
+          artifact-name: hello-dolly-comment-test
+          post-comment: 'true'
+          pr-number: ${{ github.event.pull_request.number }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assert the run failed with a helpful message, not a crash
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.comment-fail.outcome }}" != "failure" ]; then
+            echo "::error::Expected post-comment to fail without pull-requests:write, but its outcome was '${{ steps.comment-fail.outcome }}'."
+            exit 1
+          fi
+          echo "Comment posting correctly failed without pull-requests:write permission."

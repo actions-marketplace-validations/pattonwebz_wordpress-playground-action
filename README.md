@@ -68,6 +68,15 @@ jobs:
 
 Requires `pull-requests: write` permission on the job/workflow.
 
+**If comment posting fails with a 403** ("Resource not accessible by
+integration"), the action fails the step with a clear message identifying the
+two known causes rather than surfacing GitHub's raw API error: either the
+workflow's `permissions:` block doesn't grant `pull-requests: write` (add it,
+as shown above), or the workflow is `pull_request`-triggered against a fork
+PR — GitHub forces those to a read-only token regardless of `permissions:`
+(see "Fork PRs" under "Trigger modes" below; you'd need `pull_request_target`
+instead).
+
 ### Artifact verification
 
 If you pass `github-token`, the action calls the Actions API to confirm a
