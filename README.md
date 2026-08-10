@@ -192,11 +192,69 @@ jobs:
 **Fork PRs:** GitHub gives workflows triggered by `pull_request` a
 **read-only** `GITHUB_TOKEN` when the PR comes from a fork, regardless of
 the `permissions:` block above — so `post-comment` will fail on fork PRs
-under this trigger specifically. This is a GitHub platform restriction, not
-something this action can work around. If you need it to work for fork PRs
-too, that requires `pull_request_target` and the usual care that trigger
-demands (it runs with base-branch permissions against untrusted head code),
-which is outside the scope of this README.
+under this trigger specifically, no matter how `permissions:` is set. This
+is a GitHub platform restriction, not something this action can work
+around. Two ways to get a working comment on fork PRs:
+
+- **`pull_request_target` instead of `pull_request`** — runs with the base
+  branch's full permissions even for fork PRs, but also runs against
+  *base-branch* workflow code while potentially checking out *untrusted head
+  code* to build it, which is a real injection risk if you're not careful
+  (don't run untrusted `npm`/`composer` scripts, don't echo PR-controlled
+  strings into `run:` without `env:`). Outside the scope of this README —
+  read GitHub's own guidance on `pull_request_target` before using it.
+- **Two-workflow split via `workflow_run`** (safer, recommended) — keep
+  building on `pull_request` (still read-only, but that's fine since it
+  never needs write access to build a zip), then add a *second* workflow
+  triggered by `workflow_run` that only runs once the build workflow
+  finishes, with full base-repo permissions, and doesn't check out fork
+  code at all:
+
+  ```yaml
+  name: Playground Link (fork-safe)
+
+  on:
+    workflow_run:
+      workflows: ["<name of your build workflow>"]
+      types: [completed]
+
+  permissions:
+    actions: read
+    pull-requests: write
+
+  jobs:
+    comment:
+      if: github.event.workflow_run.conclusion == 'success'
+      runs-on: ubuntu-latest
+      steps:
+        - name: Find the PR for this build's commit
+          id: pr
+          env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          run: |
+            # workflow_run's own `pull_requests` array is empty for fork PRs -
+            # this endpoint isn't, and works regardless of fork origin.
+            PR_NUMBER=$(gh api "repos/${{ github.repository }}/commits/${HEAD_SHA}/pulls" --jq '.[0].number // empty')
+            if [ -z "$PR_NUMBER" ]; then
+              echo "::error::No open PR found for commit ${HEAD_SHA}."
+              exit 1
+            fi
+            echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+        - uses: pattonwebz/wordpress-playground-action@v0
+          with:
+            artifact-name: my-plugin
+            run-id: ${{ github.event.workflow_run.id }}
+            post-comment: 'true'
+            pr-number: ${{ steps.pr.outputs.pr_number }}
+            github-token: ${{ secrets.GITHUB_TOKEN }}
+  ```
+
+  This works because `run-id`/`repository` both accept an arbitrary run to
+  point at (see "1. Manual trigger" above) — here that's the *build*
+  workflow's run, found via `github.event.workflow_run.id`, not the comment
+  workflow's own run.
 
 ### 3. Label-triggered (mint on demand, one-shot label)
 
@@ -291,6 +349,7 @@ from mode 2 applies here too, for the same reason.
 | `comment-build-details` | no | `false` | Also link the artifact download and the workflow run in the comment. The artifact link needs `github-token` and is omitted without it. |
 | `comment-template` | no | `''` | Full markdown body replacing the default layout (overrides `comment-build-details`). See [Comment template](#comment-template). |
 | `expiry-note` | no | `''` | Freeform text appended to the PR comment. |
+| `skip-comment-on-missing-permission` | no | `false` | If `true`, a 403 while posting the comment is a warning, not a failure. See [When the workflow can't post a comment](#when-the-workflow-cant-post-a-comment). |
 
 ## Comment template
 
@@ -336,8 +395,42 @@ emit a warning, so a typo shows up in the comment rather than becoming
 | `zip-url` | The derived `nightly.link` URL for the artifact. |
 | `plugin-path` | The `{slug}/{slug}.php` path used for activation. |
 | `comment-url` | URL of the created/updated PR comment, if `post-comment` was `true`. |
+| `comment-skipped` | `'true'` if `skip-comment-on-missing-permission: true` swallowed a 403 instead of failing the run. Empty otherwise. |
 | `artifact-id` | Numeric ID of the verified artifact. Empty without `github-token`. |
 | `artifact-download-url` | Browser URL for downloading the verified artifact. Empty without `github-token`. |
+
+## When the workflow can't post a comment
+
+By default, a 403 while posting the PR comment (missing `pull-requests:
+write`, or a fork PR under the `pull_request` trigger — see "Fork PRs" above)
+fails the whole step, with a message naming the likely cause instead of
+GitHub's raw API error.
+
+If you'd rather the run stay green even when it can't comment — e.g. a
+fork-PR build shouldn't show as failed just because a stranger's PR can't get
+a write token — set `skip-comment-on-missing-permission: true`:
+
+```yaml
+      - uses: pattonwebz/wordpress-playground-action@v0
+        with:
+          artifact-name: my-plugin
+          post-comment: 'true'
+          pr-number: ${{ github.event.pull_request.number }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          skip-comment-on-missing-permission: 'true'
+```
+
+With this set, a 403 becomes a `::warning::` in the log instead of a failure,
+and the action writes the Playground link, plus a link to the workflow run,
+to the **job summary** (the "Summary" page for that run, in GitHub's Actions
+UI) — so the link isn't lost just because it couldn't be posted as a comment.
+Nothing else about the step changes: any error other than a 403 still fails
+the run.
+
+This only changes whether *this action's* step fails. It's independent of —
+and not a substitute for — the two-workflow `workflow_run` split described
+under "Fork PRs", which is the only way to actually get a working PR comment
+on fork PRs rather than just failing more quietly.
 
 ## Plugin slug inference
 

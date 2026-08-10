@@ -102,7 +102,21 @@ JS/TS or Docker.
   trigger against a fork PR - GitHub forced a read-only token regardless of
   `permissions:` (see README's "Fork PRs"). Either way the catch turns
   GitHub's raw API error into a `core.setFailed` message naming both causes,
-  rather than letting the step die on an unhandled rejection.
+  rather than letting the step die on an unhandled rejection. That's still a
+  failed step by default - `skip-comment-on-missing-permission: true` changes
+  that: on a 403, it swaps `core.setFailed` for `core.warning` plus a
+  `comment-skipped: 'true'` output, and writes the Playground/run links to the
+  job summary via `core.summary` so they're not lost just because the comment
+  couldn't post. It's checked with `process.env.SKIP_ON_MISSING_PERMISSION ===
+  'true'` inside the catch, wired in via the `SKIP_ON_MISSING_PERMISSION` env
+  var like the step's other inputs - not validated as a strict boolean via
+  `str_to_bool` (unlike the four Python-side boolean inputs), matching how
+  `post-comment`/`comment-build-details` are already compared elsewhere in
+  this same step. Regression-tested live in `.github/workflows/test.yml`'s
+  `comment-missing-permission` job, which deliberately omits `pull-requests:
+  write` and asserts both behaviors: the step fails by default, and succeeds
+  with a job-summary entry when the flag is set (only runs on `pull_request`
+  events, since it needs a real PR number).
 - `scripts/build_blueprint.py` — all the actual logic, kept out of `action.yml`'s
   inline `run:` block so it's testable. Key pieces:
   - `build_zip_url()` — constructs the `nightly.link` URL from `repository` +

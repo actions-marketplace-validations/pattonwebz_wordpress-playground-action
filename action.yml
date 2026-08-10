@@ -85,6 +85,10 @@ inputs:
     description: 'Optional freeform text appended to the PR comment (nightly.link artifact URLs expire when artifact retention does).'
     required: false
     default: ''
+  skip-comment-on-missing-permission:
+    description: 'If true, a 403 while posting the PR comment (missing pull-requests: write, or a fork PR under the pull_request trigger, which GitHub always gives a read-only token regardless of permissions) is logged as a warning instead of failing the action. The Playground/artifact/run links are always written to the job summary in that case, so they are not lost just because the comment could not be posted. Ignored if post-comment is false, or if the comment fails for a reason other than a 403.'
+    required: false
+    default: 'false'
 
 outputs:
   playground-url:
@@ -99,6 +103,9 @@ outputs:
   comment-url:
     description: 'URL of the created/updated PR comment, if post-comment was true.'
     value: ${{ steps.comment.outputs.comment-url }}
+  comment-skipped:
+    description: '"true" if posting the PR comment was skipped due to a 403 under skip-comment-on-missing-permission: true. Empty otherwise.'
+    value: ${{ steps.comment.outputs.comment-skipped }}
   artifact-id:
     description: 'Numeric ID of the verified artifact. Empty if github-token was not provided, since the lookup is what produces it.'
     value: ${{ steps.verify.outputs.artifact-id }}
@@ -214,6 +221,7 @@ runs:
         RUN_URL: ${{ github.server_url }}/${{ inputs.repository }}/actions/runs/${{ inputs.run-id }}
         ZIP_URL: ${{ steps.build.outputs.zip-url }}
         PLUGIN_PATH: ${{ steps.build.outputs.plugin-path }}
+        SKIP_ON_MISSING_PERMISSION: ${{ inputs.skip-comment-on-missing-permission }}
       with:
         github-token: ${{ inputs.github-token }}
         script: |
@@ -287,13 +295,31 @@ runs:
               // comment" section). The other common cause is a fork PR under the
               // `pull_request` trigger, which GitHub forces to a read-only token
               // regardless of `permissions:` - see README's "Fork PRs" note.
-              core.setFailed(
-                `Failed to post PR comment: GitHub rejected the request as "Resource not accessible by integration" (403). ` +
+              const explanation =
+                `GitHub rejected the request as "Resource not accessible by integration" (403). ` +
                 `This almost always means the calling workflow is missing 'pull-requests: write' in its 'permissions:' block. ` +
                 `If this is a pull_request-triggered workflow and the PR is from a fork, GitHub forces a read-only token ` +
                 `regardless of permissions - see this action's README ("Posting a PR comment" / "Fork PRs") for both cases. ` +
-                `Original error: ${err.message}`
-              );
+                `Original error: ${err.message}`;
+
+              if (process.env.SKIP_ON_MISSING_PERMISSION === 'true') {
+                core.warning(`Skipped posting PR comment: ${explanation}`);
+                core.setOutput('comment-skipped', 'true');
+                // The comment is the only place these links would otherwise have
+                // landed, so put them in the job summary instead of losing them.
+                await core.summary
+                  .addHeading('🛝 WordPress Playground (comment not posted)', 3)
+                  .addRaw(
+                    `Could not post this to PR #${process.env.PR_NUMBER} - ${explanation}\n\n`
+                  )
+                  .addLink('Open Playground with this build', process.env.PLAYGROUND_URL)
+                  .addBreak()
+                  .addLink('Workflow run', process.env.RUN_URL)
+                  .write();
+                return;
+              }
+
+              core.setFailed(`Failed to post PR comment: ${explanation}`);
               return;
             }
             throw err;
