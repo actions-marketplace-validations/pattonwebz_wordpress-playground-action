@@ -119,15 +119,23 @@ JS/TS or Docker.
   failed, or was skipped. This is deliberately a separate, always-running step
   rather than logic inside the comment step's try/catch, specifically so the
   link lands in the summary even when `post-comment` is `false` entirely (the
-  comment step doesn't run at all in that case). Regression-tested live in
-  `.github/workflows/test.yml`: the `action-e2e` job asserts the summary gets
-  the link with `post-comment` unset, and the `comment-missing-permission` job
-  (only runs on `pull_request` events, since it needs a real PR number, and
-  deliberately omits `pull-requests: write`) asserts three things: the step
-  fails by default while the summary still gets the link, and with
-  `skip-comment-on-missing-permission: true` the step succeeds with both the
-  `comment-skipped` output and a job-summary line noting the comment wasn't
-  posted.
+  comment step doesn't run at all in that case). Its actual `$GITHUB_STEP_SUMMARY`
+  content is **not** grep-tested in CI - `GITHUB_STEP_SUMMARY` is a distinct
+  file per step (the runner concatenates all of them into one job summary in
+  the UI only after the job finishes), so a *later* workflow step reading
+  `$GITHUB_STEP_SUMMARY` sees its own fresh, empty file, not what an earlier
+  step wrote. An early version of the `comment-missing-permission` test tried
+  exactly this (`grep ... "$GITHUB_STEP_SUMMARY"` in a step after the one that
+  wrote it) and failed every time despite the write step itself succeeding -
+  found by actually running it in CI, not by reading the YAML. What CI does
+  assert instead: the `comment-missing-permission` job (only runs on
+  `pull_request` events, since it needs a real PR number, and deliberately
+  omits `pull-requests: write`) checks the composite step's `outcome`/outputs
+  (fails by default; succeeds with `comment-skipped: 'true'` when
+  `skip-comment-on-missing-permission: true`) - the write step running
+  successfully as part of that same composite invocation is what actually
+  matters, and outcome is the only thing crossing the step boundary reliably.
+  Verify the rendered content itself by checking a real run's Summary tab.
 - `scripts/build_blueprint.py` — all the actual logic, kept out of `action.yml`'s
   inline `run:` block so it's testable. Key pieces:
   - `build_zip_url()` — constructs the `nightly.link` URL from `repository` +

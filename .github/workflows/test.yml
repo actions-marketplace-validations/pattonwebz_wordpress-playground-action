@@ -37,17 +37,6 @@ jobs:
         with:
           artifact-name: hello-dolly
 
-      - name: Assert the job summary got the link with post-comment unset
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! grep -q "playground.wordpress.net" "$GITHUB_STEP_SUMMARY"; then
-            echo "::error::Expected the job summary to contain the Playground link even without post-comment. Summary contents:"
-            cat "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "Job summary correctly got the link with post-comment unset."
-
       - name: Run the action (multisite, no auto-activate, extra plugin)
         id: variant
         uses: ./
@@ -181,17 +170,6 @@ jobs:
           fi
           echo "Comment posting correctly failed without pull-requests:write permission."
 
-      - name: Assert the job summary got the link even though the comment failed
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! grep -q "playground.wordpress.net" "$GITHUB_STEP_SUMMARY"; then
-            echo "::error::Expected the job summary to contain the Playground link even though the comment step failed. Summary contents:"
-            cat "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "Job summary correctly got the link despite the failed comment step."
-
       - name: Run the action again with skip-comment-on-missing-permission (should succeed)
         id: comment-skip
         uses: ./
@@ -202,7 +180,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           skip-comment-on-missing-permission: 'true'
 
-      - name: Assert the skip run succeeded, set comment-skipped, and wrote the job summary
+      - name: Assert the skip run succeeded and set comment-skipped
         shell: bash
         run: |
           set -euo pipefail
@@ -210,14 +188,4 @@ jobs:
             echo "::error::Expected comment-skipped output to be 'true', got '${{ steps.comment-skip.outputs.comment-skipped }}'."
             exit 1
           fi
-          if ! grep -q "not posted (missing permission" "$GITHUB_STEP_SUMMARY"; then
-            echo "::error::Expected the job summary to note the comment was not posted. Summary contents:"
-            cat "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          if ! grep -q "playground.wordpress.net" "$GITHUB_STEP_SUMMARY"; then
-            echo "::error::Expected the job summary to still contain the Playground link. Summary contents:"
-            cat "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "skip-comment-on-missing-permission correctly warned, skipped the comment, and preserved the link in the job summary."
+          echo "skip-comment-on-missing-permission correctly warned and skipped the comment."
