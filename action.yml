@@ -303,19 +303,11 @@ runs:
                 `Original error: ${err.message}`;
 
               if (process.env.SKIP_ON_MISSING_PERMISSION === 'true') {
+                // The job summary always gets the Playground link regardless
+                // (see the unconditional "Write job summary" step below), so
+                // there's nothing further to preserve here beyond the warning.
                 core.warning(`Skipped posting PR comment: ${explanation}`);
                 core.setOutput('comment-skipped', 'true');
-                // The comment is the only place these links would otherwise have
-                // landed, so put them in the job summary instead of losing them.
-                await core.summary
-                  .addHeading('🛝 WordPress Playground (comment not posted)', 3)
-                  .addRaw(
-                    `Could not post this to PR #${process.env.PR_NUMBER} - ${explanation}\n\n`
-                  )
-                  .addLink('Open Playground with this build', process.env.PLAYGROUND_URL)
-                  .addBreak()
-                  .addLink('Workflow run', process.env.RUN_URL)
-                  .write();
                 return;
               }
 
@@ -324,3 +316,38 @@ runs:
             }
             throw err;
           }
+
+    - name: Write job summary
+      # always(): the link should show up in the job summary regardless of
+      # whether post-comment was even requested, and regardless of whether
+      # the comment step above succeeded, failed, or was skipped - the build
+      # step's outputs are the only precondition, so guard on those instead.
+      if: always() && steps.build.outputs.playground-url != ''
+      shell: bash
+      env:
+        PLAYGROUND_URL: ${{ steps.build.outputs.playground-url }}
+        ZIP_URL: ${{ steps.build.outputs.zip-url }}
+        PLUGIN_PATH: ${{ steps.build.outputs.plugin-path }}
+        ARTIFACT_DOWNLOAD_URL: ${{ steps.verify.outputs.artifact-download-url }}
+        POST_COMMENT: ${{ inputs.post-comment }}
+        COMMENT_URL: ${{ steps.comment.outputs.comment-url }}
+        COMMENT_SKIPPED: ${{ steps.comment.outputs.comment-skipped }}
+      run: |
+        {
+          echo "### 🛝 WordPress Playground"
+          echo ""
+          echo "**[Open Playground with this build](${PLAYGROUND_URL})**"
+          echo ""
+          echo "- **Plugin path**: \`${PLUGIN_PATH}\`"
+          echo "- **Zip**: ${ZIP_URL}"
+          if [ -n "$ARTIFACT_DOWNLOAD_URL" ]; then
+            echo "- **Artifact**: ${ARTIFACT_DOWNLOAD_URL}"
+          fi
+          if [ "$POST_COMMENT" = "true" ]; then
+            if [ -n "$COMMENT_URL" ]; then
+              echo "- **PR comment**: ${COMMENT_URL}"
+            elif [ "$COMMENT_SKIPPED" = "true" ]; then
+              echo "- **PR comment**: not posted (missing permission - see the workflow log for details)"
+            fi
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"

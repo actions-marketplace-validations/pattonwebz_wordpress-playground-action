@@ -399,6 +399,19 @@ emit a warning, so a typo shows up in the comment rather than becoming
 | `artifact-id` | Numeric ID of the verified artifact. Empty without `github-token`. |
 | `artifact-download-url` | Browser URL for downloading the verified artifact. Empty without `github-token`. |
 
+## Job summary
+
+Every run that successfully builds a link writes it to the **job summary**
+(the "Summary" page for that run, in GitHub's Actions UI) — unconditionally,
+whether or not `post-comment` is set, and regardless of whether posting the
+comment itself succeeds, fails, or is skipped. It includes the Playground
+link, the `nightly.link` zip URL, the inferred plugin path, the artifact
+download link (if `github-token` was given), and, when `post-comment` is
+`true`, either the posted comment's URL or a note that it wasn't posted.
+This is the one place to look for the link if you don't want to dig through
+step logs, and it's the only place the link ends up if the PR comment
+couldn't be posted.
+
 ## When the workflow can't post a comment
 
 By default, a 403 while posting the PR comment (missing `pull-requests:
@@ -420,12 +433,10 @@ a write token — set `skip-comment-on-missing-permission: true`:
           skip-comment-on-missing-permission: 'true'
 ```
 
-With this set, a 403 becomes a `::warning::` in the log instead of a failure,
-and the action writes the Playground link, plus a link to the workflow run,
-to the **job summary** (the "Summary" page for that run, in GitHub's Actions
-UI) — so the link isn't lost just because it couldn't be posted as a comment.
-Nothing else about the step changes: any error other than a 403 still fails
-the run.
+With this set, a 403 becomes a `::warning::` in the log instead of a failure.
+The link was already going to the job summary either way (see above) — this
+flag only controls whether the run itself is reported as failed. Any error
+other than a 403 still fails the run regardless of this flag.
 
 This only changes whether *this action's* step fails. It's independent of —
 and not a substitute for — the two-workflow `workflow_run` split described
