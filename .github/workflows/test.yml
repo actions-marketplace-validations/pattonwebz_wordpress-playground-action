@@ -9,7 +9,7 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - run: python3 -m unittest discover -s tests -v
 
   action-e2e:
@@ -19,7 +19,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Download a known-good public test plugin zip
         run: curl -sL -o hello-dolly.zip "https://downloads.wordpress.org/plugin/hello-dolly.zip"
@@ -138,7 +138,7 @@ jobs:
       # raw/unhandled API error.
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Download a known-good public test plugin zip
         run: curl -sL -o hello-dolly.zip "https://downloads.wordpress.org/plugin/hello-dolly.zip"
